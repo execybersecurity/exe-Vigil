@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="web/public/logo.svg" width="84" alt="exe Vigil logo" />
+<img src="public/logo.svg" width="84" alt="exe Vigil logo" />
 
 # exe Vigil
 
@@ -23,8 +23,8 @@ A product of **exe Cybersecurity Solutions** · Johannesburg, South Africa
 ---
 
 > ### Attribution
-> **exe Vigil is an AGPL-3.0 fork of [ARTEX](https://github.com/BaaRai/ARTEX) by Autumn-27.**
-> The autonomous-testing engine is ARTEX; exe Cybersecurity Solutions adds the exe Vigil
+> **exe Vigil is an AGPL-3.0 fork by Autumn-27.**
+> The autonomous-testing engine is exe Cybersecurity Solutions adds the exe Vigil
 > branding, native Windows/macOS installers, release automation and the packaging docs in
 > this fork. The upstream engine's copyright belongs to its authors, the licence stays
 > AGPL-3.0, and full corresponding source is published here. See [`NOTICE`](NOTICE).
