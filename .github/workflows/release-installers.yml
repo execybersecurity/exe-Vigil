@@ -1,0 +1,214 @@
+name: release-installers
+
+# Builds native installers for exe Vigil and attaches them to a GitHub Release:
+#   - Windows 11 : exe-Vigil-Setup-<version>.exe   (Inno Setup, on windows-latest)
+#   - macOS      : exe-Vigil-<version>-<arch>.pkg + .dmg (on macos-latest)
+#   - Linux      : exe-Vigil-<version>-linux-<arch>.tar.gz
+#
+# Triggers:
+#   * release: published  -> runs automatically after you publish a release
+#   * workflow_dispatch   -> run manually, supplying the tag to attach to
+#
+# All installers still require Docker at runtime (the worker sandbox). See docs/PACKAGING.md.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build and attach installers to (e.g. v1.0.0)"
+        required: true
+
+permissions:
+  contents: write   # upload assets to the release
+
+env:
+  # Version without a leading "v".
+  RAW_TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+
+jobs:
+  # 1) Build the embedded frontend once.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build static frontend
+        run: |
+          cd web
+          npm ci --ignore-scripts
+          npm run build:static
+          mkdir -p ../server/webui/dist
+          rsync -a --delete out/ ../server/webui/dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: server/webui/dist
+          retention-days: 1
+
+  # 2) Cross-compile the backend for every target.
+  binaries:
+    needs: web
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: windows, goarch: amd64 }
+          - { goos: darwin,  goarch: amd64 }
+          - { goos: darwin,  goarch: arm64 }
+          - { goos: linux,   goarch: amd64 }
+          - { goos: linux,   goarch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: server/webui/dist
+      - name: Build with build.sh
+        env:
+          ARTEX_TARGET_OS: ${{ matrix.goos }}
+          ARTEX_TARGET_ARCH: ${{ matrix.goarch }}
+          ARTEX_BUILD_VERSION: ${{ env.RAW_TAG }}
+          ARTEX_SKIP_FRONTEND: "1"
+          ARTEX_SKIP_NPM_CI: "1"
+          ARTEX_COMPRESS: "0"
+        run: ./build.sh --target "${ARTEX_TARGET_OS}/${ARTEX_TARGET_ARCH}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/artex-${{ matrix.goos }}-${{ matrix.goarch }}/*
+          retention-days: 1
+
+  # 3) Windows Setup.exe via Inno Setup.
+  windows-installer:
+    needs: binaries
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-windows-amd64
+          path: bin-win
+      - name: Stage installer payload
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/windows | Out-Null
+          Copy-Item bin-win/artex.exe       dist/windows/
+          Copy-Item config.example.json     dist/windows/
+          Copy-Item -Recurse skills          dist/windows/skills
+          Copy-Item -Recurse wordlists       dist/windows/wordlists
+          # Drop the heavy wordlist caches from the bundle.
+          Remove-Item -Recurse -Force dist/windows/wordlists/seclists,dist/windows/wordlists/upstream,dist/windows/wordlists/.cache -ErrorAction SilentlyContinue
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $v = "${{ env.RAW_TAG }}".TrimStart('v')
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVigilVersion=$v" packaging\windows\exe-vigil.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows
+          path: dist/installers/*.exe
+
+  # 4) macOS .pkg + .dmg (one runner per arch).
+  macos-installer:
+    needs: binaries
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-darwin-${{ matrix.arch }}
+          path: dist/macos-${{ matrix.arch }}
+      - name: Stage payload
+        run: |
+          cp config.example.json dist/macos-${{ matrix.arch }}/
+          cp -R skills            dist/macos-${{ matrix.arch }}/skills
+          cp -R wordlists         dist/macos-${{ matrix.arch }}/wordlists
+          rm -rf dist/macos-${{ matrix.arch }}/wordlists/seclists dist/macos-${{ matrix.arch }}/wordlists/upstream dist/macos-${{ matrix.arch }}/wordlists/.cache
+          chmod +x dist/macos-${{ matrix.arch }}/artex
+      - name: Build .pkg and .dmg
+        env:
+          VIGIL_VERSION: ${{ env.RAW_TAG }}
+          VIGIL_ARCH: ${{ matrix.arch }}
+          STAGE_DIR: dist/macos-${{ matrix.arch }}
+          # SIGN_ID / APP_CERT_ID: set these as secrets to produce signed+notarizable output.
+          SIGN_ID: ${{ secrets.MACOS_INSTALLER_SIGN_ID }}
+          APP_CERT_ID: ${{ secrets.MACOS_APP_SIGN_ID }}
+        run: bash packaging/macos/build-pkg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-macos-${{ matrix.arch }}
+          path: |
+            dist/installers/*.pkg
+            dist/installers/*.dmg
+
+  # 5) Linux tarball with the launcher.
+  linux-tarball:
+    needs: binaries
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-linux-${{ matrix.arch }}
+          path: bin-linux
+      - name: Package tarball
+        run: |
+          v="${RAW_TAG#v}"
+          name="exe-Vigil-${v}-linux-${{ matrix.arch }}"
+          mkdir -p "stage/$name"
+          cp bin-linux/artex "stage/$name/artex"
+          cp packaging/macos/launcher/exe-vigil "stage/$name/exe-vigil"
+          cp config.example.json LICENSE NOTICE README.md "stage/$name/"
+          cp -R skills "stage/$name/skills"
+          cp -R wordlists "stage/$name/wordlists"
+          rm -rf "stage/$name/wordlists/seclists" "stage/$name/wordlists/upstream" "stage/$name/wordlists/.cache"
+          chmod +x "stage/$name/artex" "stage/$name/exe-vigil"
+          mkdir -p dist/installers
+          tar -C stage -czf "dist/installers/${name}.tar.gz" "$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux-${{ matrix.arch }}
+          path: dist/installers/*.tar.gz
+
+  # 6) Collect everything, checksum, attach to the release.
+  publish:
+    needs: [windows-installer, macos-installer, linux-tarball]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd installers
+          sha256sum * > SHA256SUMS-installers.txt
+          cat SHA256SUMS-installers.txt
+      - name: Attach to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RAW_TAG }}
+          files: |
+            installers/*.exe
+            installers/*.pkg
+            installers/*.dmg
+            installers/*.tar.gz
+            installers/SHA256SUMS-installers.txt

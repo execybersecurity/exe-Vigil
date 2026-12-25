@@ -1,0 +1,51 @@
+exe Vigil — Elite Autonomous Offensive Security Platform
+=========================================================
+
+exe Vigil is a derivative work (a fork) of ARTEX, repackaged and maintained
+by exe Cybersecurity Solutions (Johannesburg, South Africa).
+
+----------------------------------------------------------------------
+UPSTREAM PROJECT
+----------------------------------------------------------------------
+  Project : ARTEX — Autonomous penetration testing that keeps its receipts.
+  Author  : Autumn-27 and the ARTEX contributors
+  Source  : https://github.com/BaaRai/ARTEX
+  License : GNU Affero General Public License v3.0 (AGPL-3.0)
+
+The original copyright in the ARTEX source code is retained by its authors.
+exe Cybersecurity Solutions claims copyright only in the modifications it has
+made (branding, native installer tooling, release automation, and the
+documentation added under this fork).
+
+----------------------------------------------------------------------
+LICENSE
+----------------------------------------------------------------------
+exe Vigil is distributed under the GNU Affero General Public License v3.0,
+the same license as the upstream ARTEX project. See the LICENSE file for the
+full text.
+
+Under the AGPL-3.0, you are free to use, study, modify and redistribute this
+software, including for a fee. If you modify it and let others interact with
+it over a network, you must make the complete corresponding source code of
+your modified version available to those users. You may not remove or alter
+the license or the copyright notices above.
+
+The complete corresponding source code for this distribution is published at:
+  https://github.com/<your-org>/exe-vigil        (replace with your repo URL)
+
+----------------------------------------------------------------------
+THIRD-PARTY COMPONENTS
+----------------------------------------------------------------------
+This software bundles and/or depends on open-source components (Go modules,
+the Next.js frontend and its npm dependencies, and the security tools invoked
+inside the worker sandbox). Each is the property of its respective authors and
+is licensed under its own terms. See go.mod / go.sum, web/package.json, and the
+knowledge/licenses directory for details.
+
+----------------------------------------------------------------------
+TRADEMARKS
+----------------------------------------------------------------------
+"exe Vigil" and "exe Cybersecurity Solutions" are used by exe Cybersecurity
+Solutions as product and company identifiers for this distribution. "ARTEX" is
+the identifier of the upstream project and is used here only to credit that
+project, not to imply endorsement by it.

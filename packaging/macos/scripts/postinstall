@@ -1,0 +1,27 @@
+#!/bin/bash
+# postinstall — runs after the exe Vigil payload is laid down in /Applications/exe Vigil.
+# Makes the launcher executable, symlinks it onto PATH, and warns if Docker is absent.
+set -u
+
+APP_DIR="/Applications/exe Vigil"
+LAUNCHER="$APP_DIR/exe-vigil"
+BIN="$APP_DIR/artex"
+
+chmod +x "$LAUNCHER" 2>/dev/null || true
+chmod +x "$BIN" 2>/dev/null || true
+chmod +x "$APP_DIR/Start exe Vigil.command" 2>/dev/null || true
+
+# Symlink onto PATH so `exe-vigil` works from any terminal.
+mkdir -p /usr/local/bin 2>/dev/null || true
+ln -sf "$LAUNCHER" /usr/local/bin/exe-vigil 2>/dev/null || true
+
+# Remove the quarantine flag from what we just installed so Gatekeeper does not
+# block the double-clickable launcher on first open.
+xattr -dr com.apple.quarantine "$APP_DIR" 2>/dev/null || true
+
+# Warn (do not fail) if Docker is missing — exe Vigil needs it to run tests.
+if ! command -v docker >/dev/null 2>&1; then
+  /usr/bin/osascript -e 'display dialog "exe Vigil needs Docker Desktop to run penetration tests (workers and the egress proxy run as containers). Docker was not found.\n\nInstall Docker Desktop from https://www.docker.com/products/docker-desktop/ before running a test." with title "exe Vigil" buttons {"OK"} default button "OK" with icon note' >/dev/null 2>&1 || true
+fi
+
+exit 0

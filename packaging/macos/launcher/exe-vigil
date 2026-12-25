@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# exe-vigil — launcher and first-run pre-flight for macOS and Linux.
+#
+# Installed by the macOS .pkg into "/Applications/exe Vigil/" (and symlinked to
+# /usr/local/bin/exe-vigil), and shipped in the Linux tarball next to the binary.
+# It runs a pre-flight (Docker, worker/egress images, PostgreSQL), can start a
+# managed PostgreSQL container, then launches the backend under a crash-restart
+# supervisor and opens the panel.
+#
+# exe Vigil is an AGPL-3.0 fork of ARTEX. The worker sandbox requires Docker;
+# this launcher does not replace it.
+#
+# Usage:  exe-vigil [extra args forwarded to the backend]
+set -u
+
+# --- Resolve the install directory (follow symlinks) -----------------------
+SELF="${BASH_SOURCE[0]}"
+while [ -h "$SELF" ]; do dir="$(cd -P "$(dirname "$SELF")" && pwd)"; SELF="$(readlink "$SELF")"; [[ $SELF != /* ]] && SELF="$dir/$SELF"; done
+INSTALL_DIR="$(cd -P "$(dirname "$SELF")" && pwd)"
+cd "$INSTALL_DIR" || exit 1
+
+# --- Paths -----------------------------------------------------------------
+if [ "$(uname -s)" = "Darwin" ]; then
+  DATA_DIR="$HOME/Library/Application Support/exe Vigil"
+else
+  DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/exe-vigil"
+fi
+LOG_DIR="$DATA_DIR/logs"
+CONFIG="$DATA_DIR/config.json"
+mkdir -p "$DATA_DIR" "$LOG_DIR"
+
+PANEL="http://127.0.0.1:8787"
+PG_PORT=5433
+PG_USER="artex"
+PG_DB="artex"
+PG_CONTAINER="exe-vigil-postgres"
+PG_VOLUME="exe-vigil-pgdata"
+WORKER_IMAGE="${ARTEX_WORKER_IMAGE:-artex-worker:local}"
+PROXY_IMAGE="${ARTEX_EGRESS_PROXY_IMAGE:-artex-egress-proxy:local}"
+BIN="$INSTALL_DIR/artex"
+
+c_cyan='\033[36m'; c_green='\033[32m'; c_yellow='\033[33m'; c_red='\033[31m'; c_mag='\033[35m'; c_dim='\033[2m'; c_off='\033[0m'
+info(){ printf "${c_cyan}[*]${c_off} %s\n" "$*"; }
+ok(){   printf "${c_green}[+]${c_off} %s\n" "$*"; }
+warn(){ printf "${c_yellow}[!]${c_off} %s\n" "$*" >&2; }
+fail(){ printf "${c_red}[x]${c_off} %s\n" "$*" >&2; }
+have(){ command -v "$1" >/dev/null 2>&1; }
+
+printf "\n${c_mag}  exe Vigil — Elite Autonomous Offensive Security Platform${c_off}\n"
+printf "${c_dim}  It hunts. It proves. It waits for your word.${c_off}\n"
+printf "  AGPL-3.0 fork of ARTEX  ·  install dir: %s\n\n" "$INSTALL_DIR"
+
+[ -x "$BIN" ] || { fail "backend binary not found/executable at $BIN"; exit 1; }
+
+# --- tcp port probe (bash /dev/tcp, no deps) -------------------------------
+pg_up(){ (exec 3<>"/dev/tcp/127.0.0.1/$PG_PORT") >/dev/null 2>&1 && { exec 3>&- 3<&-; return 0; } || return 1; }
+
+# --- First-run config ------------------------------------------------------
+rand_pw(){ LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 24 || openssl rand -hex 12; }
+if [ ! -f "$CONFIG" ]; then
+  info "First run: creating a local configuration."
+  PG_PASS="$(rand_pw)"
+  cat > "$CONFIG" <<JSON
+{
+  "database": {
+    "host": "127.0.0.1",
+    "port": $PG_PORT,
+    "user": "$PG_USER",
+    "password": "$PG_PASS",
+    "dbname": "$PG_DB",
+    "sslmode": "disable"
+  },
+  "skill_dir": "$INSTALL_DIR/skills",
+  "task_user_agents": {}
+}
+JSON
+  ok "Wrote $CONFIG (generated a random PostgreSQL password)."
+else
+  PG_PASS="$(sed -n 's/.*"password": *"\([^"]*\)".*/\1/p' "$CONFIG" | head -n1)"
+fi
+
+export ARTEX_CONFIG="$CONFIG"
+export ARTEX_SKILL_DIR="$INSTALL_DIR/skills"
+export ARTEX_WORKER_IMAGE="$WORKER_IMAGE"
+export ARTEX_EGRESS_PROXY_IMAGE="$PROXY_IMAGE"
+
+# --- Pre-flight: Docker ----------------------------------------------------
+DOCKER_UP=0
+if have docker && docker info >/dev/null 2>&1; then DOCKER_UP=1; ok "Docker is running."; else
+  warn "Docker is not running."
+  warn "exe Vigil can start the panel, but no test can execute until Docker is up"
+  warn "(workers and the egress proxy run as containers). Start Docker, then relaunch."
+  echo
+fi
+
+# --- Pre-flight: images ----------------------------------------------------
+if [ "$DOCKER_UP" = "1" ]; then
+  for img in "$WORKER_IMAGE" "$PROXY_IMAGE"; do
+    if docker image inspect "$img" >/dev/null 2>&1; then ok "Image present: $img"; else
+      warn "Image missing: $img"
+      warn "Build it (docker compose --profile build-only build artex-worker artex-egress-proxy)"
+      warn "or pull your published image and export ARTEX_WORKER_IMAGE / ARTEX_EGRESS_PROXY_IMAGE."
+    fi
+  done
+fi
+
+# --- Pre-flight: PostgreSQL ------------------------------------------------
+if pg_up; then
+  ok "PostgreSQL reachable on 127.0.0.1:$PG_PORT."
+elif [ "$DOCKER_UP" = "1" ]; then
+  warn "No PostgreSQL on 127.0.0.1:$PG_PORT."
+  printf "    Start a managed PostgreSQL container (%s)? [Y/n] " "$PG_CONTAINER"; read -r ans
+  if [ -z "$ans" ] || printf '%s' "$ans" | grep -qiE '^y'; then
+    if [ "$(docker ps -aq -f "name=^${PG_CONTAINER}$")" ]; then
+      info "Starting existing PostgreSQL container."; docker start "$PG_CONTAINER" >/dev/null
+    else
+      info "Creating PostgreSQL container with a persistent volume."
+      docker run -d --name "$PG_CONTAINER" \
+        -e POSTGRES_USER="$PG_USER" -e POSTGRES_PASSWORD="$PG_PASS" -e POSTGRES_DB="$PG_DB" \
+        -p "127.0.0.1:${PG_PORT}:5432" -v "${PG_VOLUME}:/var/lib/postgresql/data" \
+        --restart unless-stopped postgres:16 >/dev/null
+    fi
+    info "Waiting for PostgreSQL..."
+    for _ in $(seq 1 30); do pg_up && break; sleep 1; done
+    pg_up && ok "PostgreSQL is up." || fail "PostgreSQL did not come up in time."
+  fi
+else
+  warn "No PostgreSQL on 127.0.0.1:$PG_PORT and Docker is down — the panel will fail to start."
+  warn "Provide PostgreSQL 16+, or start Docker and relaunch to auto-provision one."
+fi
+
+# --- Open the panel shortly after start ------------------------------------
+opener=""; command -v open >/dev/null 2>&1 && opener="open"; command -v xdg-open >/dev/null 2>&1 && opener="${opener:-xdg-open}"
+if [ -n "$opener" ]; then ( sleep 4; "$opener" "$PANEL" >/dev/null 2>&1 ) & fi
+
+echo
+info "Starting exe Vigil. Panel: $PANEL"
+info "The one-time setup token (first launch) is printed below and logged to $LOG_DIR."
+echo
+
+# --- Supervisor: restart on crash, forward signals -------------------------
+child=0; stopping=0
+on_term(){ stopping=1; [ "$child" -ne 0 ] && kill -TERM "$child" 2>/dev/null; }
+trap on_term INT TERM
+delay=1
+while :; do
+  [ "$stopping" = "1" ] && break
+  log="$LOG_DIR/vigil-$(date +%Y%m%d-%H%M%S).log"
+  "$BIN" "$@" 2>&1 | tee "$log" &
+  child=$!; wait "$child"; code=$?
+  [ "$stopping" = "1" ] && { ok "exe Vigil stopped."; break; }
+  if [ "$code" = "0" ]; then ok "exe Vigil exited normally."; break; fi
+  fail "exe Vigil crashed (exit $code). Restarting in ${delay}s. Log: $log"
+  sleep "$delay"; delay=$(( delay*2 )); [ "$delay" -gt 60 ] && delay=60
+done

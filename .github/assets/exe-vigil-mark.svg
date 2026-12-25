@@ -1,0 +1,52 @@
+<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="exe Vigil">
+  <defs>
+    <linearGradient id="bg" x1="40" y1="18" x2="216" y2="238" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="1" stop-color="#161d33"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="72" y1="88" x2="184" y2="156" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="0.55" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="128" cy="120" r="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4f7bff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#4f7bff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="eyeclip">
+      <path d="M70 120 Q128 82 186 120 Q128 158 70 120 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- crest shield -->
+  <path d="M128 18 C150 30 180 36 206 40 C212 41 216 45 216 52 L216 120
+           C216 171 189 206 128 238 C67 206 40 171 40 120 L40 52
+           C40 45 44 41 50 40 C76 36 106 30 128 18 Z"
+        fill="url(#bg)" stroke="url(#accent)" stroke-width="6"/>
+  <!-- inner hairline -->
+  <path d="M128 30 C149 41 177 46 201 50 C204 50 206 52 206 56 L206 119
+           C206 165 182 197 128 227 C74 197 50 165 50 119 L50 56
+           C50 52 52 50 55 50 C79 46 107 41 128 30 Z"
+        fill="none" stroke="#5b6ad0" stroke-opacity="0.22" stroke-width="2"/>
+
+  <!-- soft glow behind the watch -->
+  <circle cx="128" cy="120" r="70" fill="url(#glow)"/>
+
+  <!-- vigilant eye / aperture -->
+  <path d="M70 120 Q128 82 186 120 Q128 158 70 120 Z"
+        fill="none" stroke="url(#accent)" stroke-width="8" stroke-linejoin="round"/>
+  <!-- scan line across the watch -->
+  <g clip-path="url(#eyeclip)">
+    <rect x="66" y="118.5" width="124" height="3" fill="#bfe9ff" opacity="0.55"/>
+  </g>
+  <!-- pupil -->
+  <circle cx="128" cy="120" r="19" fill="url(#accent)"/>
+  <circle cx="128" cy="120" r="19" fill="none" stroke="#0b1020" stroke-width="2" stroke-opacity="0.35"/>
+  <circle cx="120.5" cy="112.5" r="5.5" fill="#eafcff" opacity="0.9"/>
+
+  <!-- aperture ticks (radar read) -->
+  <g stroke="url(#accent)" stroke-width="5" stroke-linecap="round" opacity="0.9">
+    <line x1="128" y1="150" x2="128" y2="162"/>
+    <line x1="128" y1="78"  x2="128" y2="90"/>
+  </g>
+</svg>
